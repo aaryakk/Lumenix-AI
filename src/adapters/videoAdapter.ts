@@ -27,21 +27,27 @@ export interface StitchInput {
 }
 
 function cleanBase(proxyUrl: string) {
-  return (proxyUrl || import.meta.env.VITE_LUMENIX_PROXY_URL || '')
+  return (proxyUrl || import.meta.env.VITE_LUMENIX_CHAT_API_URL || '')
     .trim()
     .replace(/\/$/, '');
 }
 
 export async function checkGpuStatus(proxyUrl: string): Promise<GpuStatus> {
   const base = cleanBase(proxyUrl);
-  if (!base) return { online: false, error: 'Backend URL is not configured.' };
+  if (!base) {
+    return { online: false, error: 'Worker URL is not configured.' };
+  }
 
   try {
-    const res = await fetch(`${base}/video/status`);
-    if (!res.ok) return { online: false, error: `HTTP ${res.status}` };
-    return await res.json();
+    const res = await fetch(`${base}/health`);
+    const data = await res.json();
+    return {
+      online: res.ok && data.status === 'Worker Online',
+      model: 'Agnes Video 2.5 Flash',
+      error: res.ok ? undefined : `HTTP ${res.status}`,
+    };
   } catch {
-    return { online: false, error: 'Could not reach video backend.' };
+    return { online: false, error: 'Could not reach Lumenix Worker.' };
   }
 }
 
@@ -57,90 +63,93 @@ export async function generateSingleShot(
   error?: string;
 }> {
   const base = cleanBase(proxyUrl);
-  if (!base) return { success: false, error: 'Backend URL is missing.' };
+  if (!base) return { success: false, error: 'Worker URL is missing.' };
+
+  if (input.mode !== 'text-to-video') {
+    return {
+      success: false,
+      error: 'Agnes integration currently supports text-to-video only.',
+    };
+  }
 
   try {
-    onProgress('Submitting video job...');
+    onProgress('Submitting video to Agnes...');
 
-    const startRes = await fetch(`${base}/video/start`, {
+    const startRes = await fetch(`${base}/agnes/video/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        prompt: input.prompt,
+        aspectRatio: input.aspectRatio,
+        seconds: 5,
+      }),
     });
 
     const startData = await startRes.json();
+    const jobId = startData.video_id || startData.id || startData.task_id;
 
-    if (!startRes.ok || !startData.jobId) {
+    if (!startRes.ok || !jobId) {
       return {
         success: false,
-        error: startData.error || startData.detail || 'Job rejected.',
+        error: startData.error || startData.message ||
+          JSON.stringify(startData) || 'Agnes rejected the video request.',
       };
     }
 
-    const jobId = startData.jobId;
-
-    for (let i = 0; i < 90; i++) {
-      await new Promise(resolve => setTimeout(resolve, 3000));
+    for (let i = 0; i < 100; i++) {
+      await new Promise(resolve => setTimeout(resolve, 5000));
 
       const pollRes = await fetch(
-        `${base}/video/job?id=${encodeURIComponent(jobId)}`
+        `${base}/agnes/video/job?id=${encodeURIComponent(jobId)}`
       );
       const pollData = await pollRes.json();
 
       if (!pollRes.ok) {
-        return { success: false, error: pollData.error || 'Status check failed.' };
-      }
-
-      if (pollData.status === 'failed') {
-        return { success: false, error: pollData.error || 'Rendering failed.' };
-      }
-
-      if (pollData.status === 'completed') {
         return {
-          success: true,
-          jobId,
-          videoUrl: `${base}/video/file?id=${encodeURIComponent(jobId)}`,
-          lastFrame: pollData.lastFrame,
+          success: false,
+          error: pollData.error || 'Agnes status check failed.',
         };
       }
 
-      onProgress(pollData.progress || `Rendering (${(i + 1) * 3}s)...`);
+      if (pollData.status === 'failed') {
+        return {
+          success: false,
+          error: pollData.error || pollData.message || 'Agnes rendering failed.',
+        };
+      }
+
+      if (pollData.status === 'completed' && pollData.url) {
+        return {
+          success: true,
+          jobId,
+          videoUrl: pollData.url,
+        };
+      }
+
+      onProgress(
+        pollData.progress ||
+        `Agnes is generating your video (${(i + 1) * 5}s)...`
+      );
     }
 
-    return { success: false, error: 'Generation timed out after 4.5 minutes.' };
-  } catch {
-    return { success: false, error: 'Backend connection lost.' };
+    return {
+      success: false,
+      error: 'Video generation timed out. Check Agnes task status and try again.',
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: String(error instanceof Error ? error.message : error),
+    };
   }
 }
 
 export async function stitchFinalMp4(
-  proxyUrl: string,
-  input: StitchInput
+  _proxyUrl: string,
+  _input: StitchInput
 ): Promise<{ success: boolean; videoUrl?: string; error?: string }> {
-  const base = cleanBase(proxyUrl);
-  if (!base) return { success: false, error: 'Backend URL is missing.' };
-
-  try {
-    const res = await fetch(`${base}/video/stitch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-
-    const data = await res.json();
-
-    if (!res.ok || !data.finalId) {
-      return {
-        success: false,
-        error: data.detail || data.error || 'MP4 stitching failed.',
-      };
-    }
-
-    return {
-      success: true,
-      videoUrl: `${base}/video/file?id=${encodeURIComponent(data.finalId)}`,
-    };
-  } catch {
-    return { success: false, error: 'Network error during MP4 stitching.' };
-  }
+  return {
+    success: false,
+    error: 'Multi-shot stitching is not available in the Agnes integration yet.',
+  };
 }
