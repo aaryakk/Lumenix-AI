@@ -1,6 +1,10 @@
 
 import React, { useState } from 'react';
 
+const API_URL = (
+  import.meta.env.VITE_LUMENIX_CHAT_API_URL || ''
+).trim().replace(/\/$/, '');
+
 const ImageStudio: React.FC = () => {
   const [prompt, setPrompt] = useState('');
   const [ratio, setRatio] = useState('9:16');
@@ -15,12 +19,57 @@ const ImageStudio: React.FC = () => {
       return;
     }
 
-    setError('Image generation API is not connected yet.');
+    if (!API_URL) {
+      setError('Image API URL is not configured.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    setImageUrl('');
+
+    try {
+      const response = await fetch(`${API_URL}/api/image`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          prompt,
+          ratio,
+          style
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Image generation failed.');
+      }
+
+      if (!data.imageData) {
+        throw new Error('No image received from AI.');
+      }
+
+      setImageUrl(
+        `data:${data.mimeType || 'image/png'};base64,${data.imageData}`
+      );
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Something went wrong.'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <section className="w-full max-w-3xl mx-auto p-4 text-white">
       <div className="rounded-2xl border border-purple-500/30 bg-slate-900 p-5">
+
         <h2 className="text-2xl font-bold mb-2">
           LUMENIX Image Studio
         </h2>
@@ -49,6 +98,7 @@ const ImageStudio: React.FC = () => {
           {['9:16', '16:9', '1:1'].map((item) => (
             <button
               key={item}
+              type="button"
               onClick={() => setRatio(item)}
               className={`rounded-lg p-3 border ${
                 ratio === item
@@ -78,11 +128,12 @@ const ImageStudio: React.FC = () => {
         </select>
 
         <button
+          type="button"
           onClick={generateImage}
           disabled={loading}
           className="w-full mt-6 rounded-xl bg-purple-600 hover:bg-purple-700 p-4 font-bold disabled:opacity-50"
         >
-          {loading ? 'Generating...' : 'Generate Image'}
+          {loading ? 'Generating Image...' : 'Generate Image'}
         </button>
 
         {error && (
@@ -98,6 +149,7 @@ const ImageStudio: React.FC = () => {
               alt="Generated AI artwork"
               className="w-full rounded-xl"
             />
+
             <a
               href={imageUrl}
               download="lumenix-image.png"
@@ -107,6 +159,7 @@ const ImageStudio: React.FC = () => {
             </a>
           </div>
         )}
+
       </div>
     </section>
   );
