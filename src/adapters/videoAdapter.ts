@@ -89,11 +89,14 @@ export async function generateSingleShot(
     const jobId = startData.video_id || startData.id || startData.task_id;
 
     if (!startRes.ok || !jobId) {
-      return {
-        success: false,
-        error: startData.error || startData.message ||
-          JSON.stringify(startData) || 'Agnes rejected the video request.',
-      };
+  return {
+    success: false,
+    error: `Agnes API Error (HTTP ${startRes.status}): ${
+      startData.details
+        ? JSON.stringify(startData.details)
+        : JSON.stringify(startData)
+    }`,
+  };
     }
 
     for (let i = 0; i < 100; i++) {
