@@ -27,7 +27,12 @@ export interface StitchInput {
 }
 
 function cleanBase(proxyUrl: string) {
-  return (proxyUrl || import.meta.env.VITE_LUMENIX_CHAT_API_URL || '')
+  return (
+    import.meta.env.VITE_LUMENIX_AGNES_PROXY_URL ||
+    proxyUrl ||
+    import.meta.env.VITE_LUMENIX_CHAT_API_URL ||
+    ''
+  )
     .trim()
     .replace(/\/$/, '');
 }
@@ -35,14 +40,13 @@ function cleanBase(proxyUrl: string) {
 export async function checkGpuStatus(proxyUrl: string): Promise<GpuStatus> {
   const base = cleanBase(proxyUrl);
   if (!base) {
-    return { online: false, error: 'Worker URL is not configured.' };
+    return { online: false, error: 'Worker URL is not configured.' }; 
   }
 
   try {
     const res = await fetch(`${base}/health`);
     const data = await res.json();
-    return {
-      online: res.ok && data.status === 'Worker Online',
+    return {online: res.ok && ['Worker Online', 'Online'].includes(data.status),
       model: 'Agnes Video 2.5 Flash',
       error: res.ok ? undefined : `HTTP ${res.status}`,
     };
