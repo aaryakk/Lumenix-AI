@@ -1,0 +1,5 @@
+
+User-agent: *
+Allow: /
+
+Sitemap: https://lumenix-ai-app-2026.pages.dev/sitemap.xml
